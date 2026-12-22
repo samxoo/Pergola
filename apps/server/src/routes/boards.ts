@@ -438,7 +438,10 @@ export const boards = new Hono<Env>()
     );
   })
 
-  /** Everything after a cursor. Used by clients that reconnect over plain HTTP. */
+  /**
+   * Everything after a cursor. On a serverless deployment this is how an open
+   * board stays current: the client asks here instead of holding a stream open.
+   */
   .get("/boards/:id/since/:seq", async (c) => {
     const id = c.req.param("id");
     const seq = Number(c.req.param("seq"));

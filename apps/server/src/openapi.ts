@@ -7,6 +7,7 @@ import {
   type BoardState,
   type MutationRecord,
 } from "@pergola/shared";
+import type { SearchHit as SearchHitRow } from "./boards/read.js";
 import { PergolaExport, TrelloExport } from "./import/formats.js";
 
 /**
@@ -167,12 +168,15 @@ const SearchHit = z.object({
   cardId: z.string(),
   number: z.number().int(),
   title: z.string(),
-  archivedAt: nullable(iso),
+  archived: z.boolean(),
   boardId: z.string(),
   boardTitle: z.string(),
   listTitle: z.string(),
   rank: z.number(),
-});
+  excerpt: nullable(z.string()).describe(
+    "The line of the description, a comment or a checklist item that matched. Null when the title shows it.",
+  ),
+}) satisfies z.ZodType<SearchHitRow>;
 
 const Activity = z.object({
   id: z.string(),

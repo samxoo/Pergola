@@ -262,6 +262,12 @@ button, select { font: inherit; color: inherit; }
 }
 
 .card-title { font-size: 13.5px; line-height: 1.4; overflow-wrap: anywhere; }
+/* The line a search matched, for a card whose title does not say why it is here. */
+.card-found {
+  margin-top: 4px; padding-left: 8px; border-left: 2px solid var(--beam);
+  font-size: 12px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+}
 
 .card-meta {
   display: flex;
@@ -835,7 +841,15 @@ kbd {
   flex-wrap: wrap;
 }
 
-.filter-text {
+/* The search sits in the view bar, not the panel: it is what people look for first. */
+.boardsearch { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.boardsearch-box { position: relative; flex: 0 1 240px; min-width: 130px; }
+.boardsearch-box > .ic {
+  position: absolute; left: 9px; top: 50%; transform: translateY(-50%);
+  color: var(--muted); pointer-events: none;
+}
+.boardsearch-box input,
+.filter-dates input {
   border: 1px solid var(--line);
   border-radius: 4px;
   background: var(--ground);
@@ -843,9 +857,14 @@ kbd {
   padding: 5px 10px;
   font: inherit;
   font-size: 13px;
-  width: 180px;
 }
-.filter-text:focus { outline: none; border-color: var(--beam); }
+.boardsearch-box input { width: 100%; padding-left: 31px; }
+.boardsearch-box input:focus,
+.filter-dates input:focus { outline: none; border-color: var(--beam); }
+.boardsearch .filter-count, .boardsearch .linkish { white-space: nowrap; }
+
+.filter-dates { display: flex; align-items: center; gap: 8px; }
+.filter-dates label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 
 .filter-group { display: flex; gap: 4px; align-items: center; }
 
@@ -930,6 +949,7 @@ kbd {
 .palette-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .palette-hint { font-size: 11.5px; color: var(--muted); flex: none; }
 .palette-archived { color: var(--muted); font-style: normal; font-size: 11px; }
+.palette-found { display: block; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--muted); }
 .palette-empty { color: var(--muted); font-size: 13.5px; padding: 16px 12px; margin: 0; }
 
 .palette-foot {
@@ -1107,6 +1127,13 @@ kbd {
 .viewtab.on { background: var(--surface); color: var(--ink); box-shadow: var(--lift); font-weight: 500; }
 
 .groupby { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); }
+
+/* No room beside the tabs and swimlanes: the search takes a row of its own under them. */
+@media (max-width: 1180px) {
+  .viewbar { flex-wrap: wrap; row-gap: 8px; }
+  .viewbar .boardsearch { order: 1; flex: 1 1 100%; }
+  .boardsearch-box { flex: 1 1 auto; }
+}
 
 /* ---- lanes --------------------------------------------------------------- */
 
@@ -1970,7 +1997,14 @@ html { touch-action: manipulation; }
   .viewbar .viewtab { flex: 1 0 auto; padding: 6px 10px; white-space: nowrap; }
 
   .filterbar { gap: 8px; padding: 8px 10px; }
-  .filter-text { flex: 1 1 100%; width: auto; }
+  /* Swimlanes give up width so undo and the filter button stay on their row. */
+  .viewbar .groupby { flex: 1 1 0; min-width: 0; }
+  .viewbar .groupby select { flex: 1 1 0; min-width: 0; }
+  .viewbar .groupby + .spacer { display: none; }
+  .filter-dates { flex: 1 1 100%; flex-wrap: wrap; }
+  .filter-dates select { flex: 1 1 100%; }
+  .filter-dates label { flex: 1 1 0; min-width: 0; }
+  .filter-dates input { flex: 1 1 0; min-width: 0; padding-inline: 8px; }
   .filter-group { flex-wrap: wrap; }
 
   /*

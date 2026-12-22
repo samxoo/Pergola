@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { BoardState, Card as CardModel, List } from "@pergola/shared";
 import { useDialogs } from "../lib/Dialogs.js";
 import { InlineEdit } from "../lib/InlineEdit.js";
+import { foundIn, type Filter } from "../lib/filters.js";
 import { useT } from "../lib/i18n.js";
 import { filesFrom } from "../lib/upload.js";
 import { useMedia } from "../lib/useMedia.js";
@@ -11,6 +12,7 @@ import { Card } from "./Card.js";
 
 type Props = {
   state: BoardState;
+  filter: Filter;
   /** Droppable id. Differs from list.id when swimlanes split a list per lane. */
   dndId: string;
   /** False for the repeated views of a list in lower swimlanes. */
@@ -37,6 +39,7 @@ type Props = {
 
 export function Column({
   state,
+  filter,
   dndId,
   structural,
   list,
@@ -156,6 +159,7 @@ export function Column({
             card={card}
             index={i}
             columnId={dndId}
+            found={foundIn(state, card, filter)}
             onOpen={onOpenCard}
           />
         ))}

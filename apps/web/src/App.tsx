@@ -8,12 +8,12 @@ import { CalendarView } from "./board/CalendarView.js";
 import { TableView } from "./board/TableView.js";
 import { TimelineView } from "./board/TimelineView.js";
 import { CardDrawer } from "./board/CardDrawer.js";
-import { FilterBar } from "./board/FilterBar.js";
+import { BoardSearch, FilterBar } from "./board/FilterBar.js";
 import { Settings } from "./board/Settings.js";
 import { Notifications, PushNudge } from "./lib/Notifications.js";
 import { Mark } from "./lib/Mark.js";
 import { Palette, type Action, type Hit } from "./lib/Palette.js";
-import { EMPTY, isActive, type Filter } from "./lib/filters.js";
+import { EMPTY, isPanelActive, type Filter } from "./lib/filters.js";
 import { authClient } from "./lib/auth.js";
 import { useDialogs } from "./lib/Dialogs.js";
 import { avatarColor, initials } from "./lib/labels.js";
@@ -27,6 +27,7 @@ import { COMPACT, FOLDED, useMedia } from "./lib/useMedia.js";
 import { leavePush, registerWorker, syncPush } from "./lib/push.js";
 import { PeopleProvider } from "./lib/people.js";
 import { useChangePassword } from "./lib/password.js";
+import { whileVisible } from "./lib/visible.js";
 
 /** The board named by the address bar, if any. */
 const boardFromUrl = (): string | null =>
@@ -61,17 +62,10 @@ function useStanding(enabled: boolean): Standing | null {
       }
     };
     void check();
-    const timer = setInterval(() => void check(), 30_000);
-    const onVisible = () => {
-      if (document.visibilityState === "visible") void check();
-    };
-    window.addEventListener("focus", onVisible);
-    document.addEventListener("visibilitychange", onVisible);
+    const stop = whileVisible(() => void check(), 30_000);
     return () => {
       stopped = true;
-      clearInterval(timer);
-      window.removeEventListener("focus", onVisible);
-      document.removeEventListener("visibilitychange", onVisible);
+      stop();
     };
   }, [enabled]);
   return standing;
@@ -714,6 +708,7 @@ function Workspace({
               </label>
             )}
             <span className="spacer" />
+            <BoardSearch state={state} filter={filter} onChange={setFilter} />
             {compact && undoGroup}
             <button
               className={`btn filter-toggle${filtersOpen ? " on" : ""}`}
@@ -723,7 +718,7 @@ function Workspace({
               aria-pressed={filtersOpen}
             >
               {t("Filter")}
-              {isActive(filter) && (
+              {isPanelActive(filter) && (
                 <span className="fcount" aria-hidden="true">
                   •
                 </span>

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { avatarColor, initials } from "./labels.js";
 import { useT } from "./i18n.js";
 import { Icon } from "./Icon.js";
+import { whileVisible } from "./visible.js";
 import { disablePush, enablePush, isIosBrowser, pushState, type PushState } from "./push.js";
 
 type Note = {
@@ -45,14 +46,14 @@ export function Notifications({ onOpen, compact = false }: Props) {
 
   useEffect(() => {
     void refresh();
-    const timer = setInterval(refresh, 60_000);
+    const stop = whileVisible(() => void refresh(), 60_000);
     // A push that just landed is news now, not in up to a minute.
     const onWorker = (e: MessageEvent) => {
       if ((e.data as { type?: string } | null)?.type === "pergola:notification") void refresh();
     };
     navigator.serviceWorker?.addEventListener("message", onWorker);
     return () => {
-      clearInterval(timer);
+      stop();
       navigator.serviceWorker?.removeEventListener("message", onWorker);
     };
   }, []);

@@ -565,7 +565,7 @@ export function buildServer(actor: Actor): McpServer {
     {
       title: "Search cards",
       description:
-        "Full-text search of card titles and descriptions across the boards you belong to. Words match by prefix.",
+        "Full-text search of cards across the boards you belong to: titles, descriptions, comments and checklist items. Every word has to be on the card, matched by prefix. A key like PRG-12 finds that card.",
       inputSchema: z.object({
         query: z.string().min(2),
         board_id: z.uuid().optional().describe("Restrict to one board."),
@@ -583,6 +583,7 @@ export function buildServer(actor: Actor): McpServer {
             board: h.boardTitle,
             board_id: h.boardId,
             list: h.listTitle,
+            ...(h.excerpt ? { found_in: h.excerpt } : {}),
             ...(h.archived ? { archived: true } : {}),
           })),
         });

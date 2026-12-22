@@ -7,7 +7,7 @@ import {
   type Card,
 } from "@pergola/shared";
 import { avatarColor, hexFor, initials } from "../lib/labels.js";
-import { matches, type Filter } from "../lib/filters.js";
+import { foundIn, matches, type Filter } from "../lib/filters.js";
 import { useT, useDateLocale } from "../lib/i18n.js";
 
 type Props = {
@@ -88,11 +88,15 @@ export function TableView({ state, filter, onOpenCard }: Props) {
           )}
           {rows.map((c) => {
             const progress = checklistProgress(state, c.id);
+            const found = foundIn(state, c, filter);
             return (
               <tr key={c.id} onClick={() => onOpenCard(c.id)} tabIndex={0}
                   onKeyDown={(e) => { if (e.key === "Enter") onOpenCard(c.id); }}>
                 <td className="mono nowrap">PRG-{c.number}</td>
-                <td className="cell-title">{c.title}</td>
+                <td className="cell-title">
+                  {c.title}
+                  {found && <div className="card-found">{found}</div>}
+                </td>
                 <td className="nowrap">{listById.get(c.listId)?.title ?? "—"}</td>
                 <td>
                   <span className="cell-labels">

@@ -339,6 +339,18 @@ async function main() {
   });
   check(badBoard.status === 400, "and a malformed board id is a 400, not a stream");
 
+  /* ------------------------------------- the same log, asked for not pushed */
+  const asked = await dana.json<MutationRecord[]>(`/api/boards/${board.id}/since/${snap.seq}`);
+  check(
+    asked.length > 0 && asked.every((m, i) => m.seq === snap.seq + 1 + i),
+    "asking what came after a cursor returns every change since, in order, with no gaps",
+  );
+  const latest = asked[asked.length - 1]!.seq;
+  const nothing = await dana.json<MutationRecord[]>(`/api/boards/${board.id}/since/${latest}`);
+  check(nothing.length === 0, "and nothing at all once caught up");
+  const strangerAsks = await sam.get(`/api/boards/${board.id}/since/0`);
+  check(strangerAsks.status === 403, "and refuses someone who is not on the board");
+
   /* ------------------------------------------------------- threaded replies */
   section("Comment threads");
   const rootId = randomUUID();
@@ -515,7 +527,13 @@ async function main() {
     title: "Fractional indexing keeps ordering cheap",
   });
 
-  type Hit = { cardId: string; number: number; title: string; boardTitle: string };
+  type Hit = {
+    cardId: string;
+    number: number;
+    title: string;
+    boardTitle: string;
+    excerpt: string | null;
+  };
   // Prefix matching: people type into a palette the way they type into an
   // address bar, and whole-word matching finds nothing until the word is done.
   const partial = await dana.json<Hit[]>("/api/search?q=fraction");
@@ -526,6 +544,30 @@ async function main() {
 
   const nonsense = await dana.json<Hit[]>("/api/search?q=zzzznope");
   check(nonsense.length === 0, "nonsense finds nothing rather than everything");
+
+  // A screenshot with the task written underneath: nothing in the title helps.
+  const shotId = randomUUID();
+  await dana.mutate(board.id, {
+    kind: "card.create",
+    cardId: shotId,
+    listId: snap.lists[0]!.id,
+    title: "image",
+    position: atEnd(null),
+  });
+  await dana.mutate(board.id, {
+    kind: "comment.create",
+    commentId: randomUUID(),
+    cardId: shotId,
+    body: "თიქეთის დახურვა სრმ-ში არ მუშაობს",
+  });
+  const inComment = await dana.json<Hit[]>(`/api/search?q=${encodeURIComponent("სრმ-ში თიქეთ")}`);
+  const shot = inComment.find((h) => h.cardId === shotId);
+  check(shot !== undefined, "a word written only in a comment finds the card");
+  check(shot?.excerpt?.includes("თიქეთის") ?? false, "and the line that matched comes with it");
+  const split = await dana.json<Hit[]>(`/api/search?q=${encodeURIComponent("image დახურვა")}`);
+  check(split.some((h) => h.cardId === shotId), "one word in the title, the next in a comment");
+  const byKey = await dana.json<Hit[]>(`/api/search?q=PRG-${shot?.number}`);
+  check(byKey[0]?.number === shot?.number, "a card's own number finds it, first");
 
   const samSearch = await sam.json<Hit[]>("/api/search?q=fraction");
   check(

@@ -1,6 +1,6 @@
-import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import type { BoardState } from "@pergola/shared";
+import { whereFound, type BoardState } from "@pergola/shared";
 import { runsInstance, type Actor } from "../auth/guard.js";
 import { db } from "../db/index.js";
 import {
@@ -313,6 +313,8 @@ export type SearchHit = {
   boardTitle: string;
   listTitle: string;
   rank: number;
+  /** The line that matched, when the title does not show it. Null when it does. */
+  excerpt: string | null;
 };
 
 /**
@@ -323,23 +325,48 @@ export type SearchHit = {
  *
  * Prefix matching, not whole-word: people type "ind" expecting "indexing", and
  * `websearch_to_tsquery` would find nothing until the word is complete.
- * Stripping to letters and digits also means the query can never carry
- * tsquery operators of its own.
+ * Splitting on everything but letters and digits also means the query can never
+ * carry tsquery operators of its own.
+ *
+ * Comments and checklist items count as much as the description: plenty of
+ * cards are a screenshot with the whole task written underneath. Each word is
+ * looked for across all of it, so one may be in the title and the next in a
+ * comment. Title and description still rank first, then the newest card.
  */
 export async function searchCards(actor: Actor, q: string, boardId?: string): Promise<SearchHit[]> {
   const terms = q
-    .trim()
-    .split(/\s+/)
-    .map((t) => t.replace(/[^\p{L}\p{N}]/gu, ""))
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean)
     .slice(0, 8);
   if (q.trim().length < 2 || terms.length === 0) return [];
   const query = sql`to_tsquery('simple', ${terms.map((t) => `${t}:*`).join(" & ")})`;
+
+  const written = terms.map((t) => {
+    const word = sql`to_tsquery('simple', ${`${t}:*`})`;
+    return sql`(
+      ${card.search} @@ ${word}
+      or exists (
+        select 1 from ${comment}
+        where ${comment.cardId} = ${card.id} and to_tsvector('simple', ${comment.body}) @@ ${word}
+      )
+      or exists (
+        select 1 from ${checklistItem}
+        join ${checklist} on ${checklist.id} = ${checklistItem.checklistId}
+        where ${checklist.cardId} = ${card.id}
+          and to_tsvector('simple', ${checklistItem.text}) @@ ${word}
+      )
+    )`;
+  });
+  // "PRG-30", or just "30" — what people say out loud and paste into chat.
+  const numbered = /^(?:prg-?)?(\d{1,9})$/i.exec(q.trim());
+
   const rows = await db
     .select({
       cardId: card.id,
       number: card.number,
       title: card.title,
+      descMd: card.descMd,
       archivedAt: card.archivedAt,
       boardId: board.id,
       boardTitle: board.title,
@@ -353,11 +380,42 @@ export async function searchCards(actor: Actor, q: string, boardId?: string): Pr
     .where(
       and(
         eq(boardMember.userId, actor.id),
-        sql`${card.search} @@ ${query}`,
+        or(and(...written), numbered ? eq(card.number, Number(numbered[1])) : undefined),
         boardId ? eq(card.boardId, boardId) : undefined,
       ),
     )
-    .orderBy(sql`ts_rank(${card.search}, ${query}) DESC`)
+    .orderBy(
+      // The card asked for by number, before any that merely mention it.
+      ...(numbered ? [desc(eq(card.number, Number(numbered[1])))] : []),
+      sql`ts_rank(${card.search}, ${query}) DESC`,
+      desc(card.number),
+    )
     .limit(30);
-  return rows.map((r) => ({ ...r, archived: r.archivedAt !== null, archivedAt: undefined }));
+  if (rows.length === 0) return [];
+
+  const ids = rows.map((r) => r.cardId);
+  const [comments, items] = await Promise.all([
+    db
+      .select({ cardId: comment.cardId, text: comment.body })
+      .from(comment)
+      .where(inArray(comment.cardId, ids))
+      .orderBy(asc(comment.createdAt)),
+    db
+      .select({ cardId: checklist.cardId, text: checklistItem.text })
+      .from(checklistItem)
+      .innerJoin(checklist, eq(checklist.id, checklistItem.checklistId))
+      .where(inArray(checklist.cardId, ids))
+      .orderBy(asc(checklistItem.position)),
+  ]);
+  const textsByCard = group([...comments, ...items], (r) => r.cardId, (r) => r.text);
+
+  return rows.map(({ archivedAt, descMd, ...r }) => ({
+    ...r,
+    archived: archivedAt !== null,
+    excerpt: whereFound(
+      r.title,
+      [...(descMd ? [descMd] : []), ...(textsByCard.get(r.cardId) ?? [])],
+      terms,
+    ),
+  }));
 }

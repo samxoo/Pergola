@@ -1,6 +1,6 @@
 import { move } from "@dnd-kit/helpers";
 import { DragDropProvider } from "@dnd-kit/react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   atEnd,
   cardsInList,
@@ -13,7 +13,7 @@ import {
 } from "@pergola/shared";
 import { useDialogs } from "../lib/Dialogs.js";
 import { hexFor, avatarColor, initials } from "../lib/labels.js";
-import { matches, type Filter } from "../lib/filters.js";
+import { isActive, matches, type Filter } from "../lib/filters.js";
 import { useT, usePlural } from "../lib/i18n.js";
 import { uploadToCard } from "../lib/upload.js";
 import { Column } from "./Column.js";
@@ -190,6 +190,30 @@ export function Board({ state, filter, groupBy, apply, ingest, onOpenCard }: Pro
       ? null
       : (Object.keys(cardsByCell).find((id) => cardsByCell[id]?.includes(draggingCardId)) ?? null);
 
+  /*
+   * Bring a match into view.
+   *
+   * Every list stays put under a filter, because a found card still needs
+   * somewhere to be dragged to. But then the one match can be three lists over
+   * — on a phone, where one list fills the screen, always — and the board looks
+   * as if nothing was found.
+   */
+  const scroller = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const root = scroller.current;
+    if (!root || !isActive(filter)) return;
+    const found = [...root.querySelectorAll<HTMLElement>(".column")].filter((c) =>
+      c.querySelector(".card"),
+    );
+    const view = root.getBoundingClientRect();
+    const visible = found.some((c) => {
+      const box = c.getBoundingClientRect();
+      const middle = box.left + box.width / 2;
+      return middle > view.left && middle < view.right;
+    });
+    if (!visible) found[0]?.scrollIntoView({ inline: "start", block: "nearest" });
+  }, [filter]);
+
   return (
     <DragDropProvider
       onDragStart={(event) => {
@@ -279,7 +303,10 @@ export function Board({ state, filter, groupBy, apply, ingest, onOpenCard }: Pro
       }}
     >
       {/* `dragging` lets go of scroll snapping, which would fight the auto-scroll. */}
-      <div className={`boardscroll${draggingCardId || draggingColumn ? " dragging" : ""}`}>
+      <div
+        ref={scroller}
+        className={`boardscroll${draggingCardId || draggingColumn ? " dragging" : ""}`}
+      >
         {lanes.map((lane) => {
           const laneCount = lists.reduce(
             (n, l) => n + (cardsByCell[cellId(lane.key, l.id)]?.length ?? 0),
@@ -319,6 +346,7 @@ export function Board({ state, filter, groupBy, apply, ingest, onOpenCard }: Pro
                       // views of it, so they do not repeat its controls.
                       structural={lane.key === firstLaneKey}
                       state={state}
+                      filter={filter}
                       list={list}
                       index={index}
                       cards={cards}

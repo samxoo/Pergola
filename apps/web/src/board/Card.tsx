@@ -18,10 +18,12 @@ type Props = {
   index: number;
   /** The droppable id of the cell this card is rendered in — see Board.tsx. */
   columnId: string;
+  /** The line a search matched, when the title does not show why the card is here. */
+  found: string | null;
   onOpen: (id: string) => void;
 };
 
-export function Card({ state, card, index, columnId, onOpen }: Props) {
+export function Card({ state, card, index, columnId, found, onOpen }: Props) {
   const t = useT();
   const locale = useDateLocale();
   const people = usePeople();
@@ -100,6 +102,7 @@ export function Card({ state, card, index, columnId, onOpen }: Props) {
       )}
 
       <div className="card-title">{card.title}</div>
+      {found && <div className="card-found">{found}</div>}
 
       <div className="card-meta">
         {/*

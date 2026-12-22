@@ -10,6 +10,8 @@ export type Hit = {
   listTitle: string;
   archived: boolean;
   rank: number;
+  /** The line that matched, when the title does not show it. */
+  excerpt: string | null;
 };
 
 export type Action = {
@@ -174,6 +176,7 @@ export function Palette({ open, onClose, actions, onPick }: Props) {
                 <span className="palette-label">
                   {h.title}
                   {h.archived && <em className="palette-archived"> {t("archived")}</em>}
+                  {h.excerpt && <span className="palette-found">{h.excerpt}</span>}
                 </span>
                 <span className="palette-hint">
                   {h.boardTitle} · {h.listTitle}

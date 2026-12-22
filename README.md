@@ -73,8 +73,10 @@ another lane reassigns it.
 Undo works across the whole board with <kbd>Cmd</kbd>+<kbd>Z</kbd>, and is
 replicated, so teammates see it too.
 
-**Finding things.** Full-text search across every board you belong to, filters
-by text, label, member and due state, and a command palette.
+**Finding things.** Full-text search across every board you belong to, comments
+included; a search box on the board itself that also knows who made a card, who
+it is on, its labels, list and files, and takes a name in Georgian or Latin;
+filters by label, member, due state and a range of dates; and a command palette.
 
 **Automation.** Rules that react to what happens on a board: when a checklist is
 finished, move the card and post a comment. Unmetered.
@@ -163,11 +165,12 @@ survive having no disk and no process between requests.
 
 Three things behave differently there, and only three:
 
-- **Live updates arrive over SSE**, not a WebSocket, because a function cannot
-  hold a socket open. The frames are identical and the client picks the
-  transport by asking `/api/health`; nothing in the interface changes. A stream
-  ends itself just under a minute and the browser resumes from the last event it
-  saw, so a platform timeout is an ordinary reconnect rather than a gap.
+- **Other people's changes arrive within 30 seconds**, not instantly. The host
+  bills for as long as a function is awake, and a connection held open for live
+  updates keeps it awake for as long as any tab is. So an open board asks what
+  changed instead: every 30 seconds while the tab is in view, at once when you
+  come back to it, and right after each change of your own. A tab in the
+  background asks nothing. The client picks this by asking `/api/health`.
 - **Uploads go to the Supabase bucket** rather than a volume. The bucket stays
   private: bytes are still served through `/api/files/:id`, which is where board
   membership and the safe-content-type rules live.
@@ -205,8 +208,8 @@ All configuration is by environment variable. Only the first two are required.
 | `SUPABASE_SECRET_KEY` | unset | Service key. Required by the `supabase` driver. |
 | `SUPABASE_STORAGE_BUCKET` | `attachments` | Bucket the `supabase` driver writes to. |
 | `RUNTIME` | detected | `node` or `serverless`. Only set it for a host neither is guessed correctly on. |
-| `REALTIME_STREAM_SECONDS` | `50` | How long one SSE stream lives before inviting a reconnect. |
-| `REALTIME_POLL_MS` | `2000` | How often a stream checks for changes where there is no listener. |
+| `REALTIME_STREAM_SECONDS` | `50` | How long one SSE stream lives before inviting a reconnect. Not used on a serverless host. |
+| `REALTIME_POLL_MS` | `2000` | How often a stream checks for changes where there is no listener. Not used on a serverless host. |
 | `WEBHOOK_ALLOW_PRIVATE` | `false` | Permit webhooks to private addresses. Development only; see [Webhooks](#webhooks). |
 
 Generate a signing secret with:

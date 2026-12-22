@@ -63,7 +63,7 @@ app.use("/api/*", bodyLimit({ maxSize: 25 * 1024 * 1024 }));
  * Answered differently per runtime because "healthy" means different things. A
  * container that is up but whose listener has died should fail its healthcheck
  * rather than degrade silently. A serverless function has no listener to lose:
- * each stream carries its own, so being able to answer at all is the whole test.
+ * clients ask it for changes, so being able to answer at all is the whole test.
  */
 function health(c: Context) {
   const bus = busStatus();
@@ -72,7 +72,7 @@ function health(c: Context) {
     {
       ok,
       runtime,
-      realtime: isServerless ? { mode: "stream", live: true } : bus,
+      realtime: isServerless ? { mode: "poll", live: true } : bus,
       // Surfaced so an operator can notice it is on without reading the config.
       ...(env.WEBHOOK_ALLOW_PRIVATE ? { warning: "webhooks may reach private addresses" } : {}),
     },

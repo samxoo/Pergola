@@ -10,8 +10,8 @@
  *   "serverless"  a function that is woken per request and frozen after the
  *                 response — Vercel. Nothing survives between invocations, so
  *                 there is no port to bind, no socket to upgrade and no shared
- *                 in-process bus; the SSE route in routes/stream.ts polls the
- *                 mutation log for the life of one request instead.
+ *                 in-process bus. It is billed while a response is open, so
+ *                 nothing is held: clients ask for what came after their cursor.
  *
  * Detected rather than configured, because getting it wrong is silent: a
  * WebSocket that never connects or a listener that never fires looks exactly

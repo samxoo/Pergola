@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { dequeue, enqueue, readQueue } from "./queue.js";
-import { connect } from "./realtime.js";
+import { connect, type Connection } from "./realtime.js";
 import {
   reduce,
   type BoardState,
@@ -42,15 +42,23 @@ export function useBoard(boardId: string | null, meId: string | null) {
   const redoStack = useRef<MutationBody[]>([]);
   // Read inside the frame handler without making it a dependency.
   const seqRef = useRef(0);
+  const conn = useRef<Connection | null>(null);
+  /** The board on screen now, for answers that arrive after moving to another. */
+  const showing = useRef(boardId);
+  showing.current = boardId;
+  /** Boards whose offline queue is being replayed right now. */
+  const draining = useRef(new Set<string>());
 
   const load = useCallback(async () => {
     if (!boardId) return;
     const r = await fetch(`/api/boards/${boardId}`);
+    if (showing.current !== boardId) return;
     if (!r.ok) {
       setError("That board could not be loaded.");
       return;
     }
     const snapshot = (await r.json()) as BoardState;
+    if (showing.current !== boardId) return;
     seqRef.current = snapshot.seq;
     setState(snapshot);
   }, [boardId]);
@@ -66,22 +74,30 @@ export function useBoard(boardId: string | null, meId: string | null) {
   useEffect(() => {
     if (!boardId || !state) return;
     /*
-     * Which transport this is — a WebSocket or an SSE stream — depends on where
-     * the instance is deployed, and is entirely lib/realtime.ts's problem. From
-     * here it is one thing: frames arrive, and reconnecting resumes from the
-     * cursor, so the catch-up path and the steady-state path are the same code.
+     * Which transport this is — a socket, a stream or a question asked on a
+     * timer — depends on where the instance is deployed, and is entirely
+     * lib/realtime.ts's problem. From here it is one thing: frames arrive, and
+     * reconnecting resumes from the cursor, so the catch-up path and the
+     * steady-state path are the same code.
      */
-    const conn = connect(boardId, {
+    const opened = connect(boardId, {
       cursor: () => seqRef.current,
-      onLive: setLive,
+      onLive: (ok) => {
+        setLive(ok);
+        // Every time we hear from the server, not only when the light changes:
+        // a write that failed on its own leaves the connection looking fine.
+        if (ok) void drain();
+      },
       onFrame: (frame) => {
         if (frame.type !== "delta") return;
         applyDelta(frame.mutations);
       },
     });
+    conn.current = opened;
     return () => {
       setLive(false);
-      conn.close();
+      conn.current = null;
+      opened.close();
     };
     // Only re-run when the board changes, not on every state update.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -102,6 +118,35 @@ export function useBoard(boardId: string | null, meId: string | null) {
       return next;
     });
   }, []);
+
+  /**
+   * Take in the server's record of our own change.
+   *
+   * The cursor says "I have seen everything up to here", so it may only step
+   * over our record when nothing sits in between. If someone else got a change
+   * in first, moving past ours would skip theirs for good — it stays put, and
+   * the catch-up brings both, in order. Applying ours twice is harmless.
+   *
+   * It asks even without a gap, because a rule may have answered this change
+   * with more of its own, already in the log by the time we hear back.
+   *
+   * A card made on top of changes we had not seen is the one case a replay
+   * cannot settle: we numbered it without counting theirs, and the log does not
+   * carry numbers. The board does, so read it again.
+   */
+  const confirm = useCallback((rec: MutationRecord) => {
+    if (rec.boardId !== showing.current) return;
+    const behind = rec.seq > seqRef.current + 1;
+    setState((prev) => {
+      if (!prev || rec.boardId !== prev.id || rec.seq <= prev.seq) return prev;
+      const next = reduce(prev, rec.body, { actorId: rec.actorId, at: rec.createdAt });
+      const seq = rec.seq === prev.seq + 1 ? rec.seq : prev.seq;
+      seqRef.current = seq;
+      return { ...next, seq };
+    });
+    if (behind && rec.body.kind === "card.create") void load();
+    else conn.current?.catchUp();
+  }, [load]);
 
   /**
    * Send one envelope.
@@ -138,14 +183,14 @@ export function useBoard(boardId: string | null, meId: string | null) {
             if (origin === "do") redoStack.current = [];
           }
         }
-        applyDelta([rec]);
+        confirm(rec);
         if (queued) dequeue(envelope.boardId, envelope.id);
         return "ok";
       } catch {
         return "offline";
       }
     },
-    [load, applyDelta],
+    [load, confirm],
   );
 
   /**
@@ -182,17 +227,23 @@ export function useBoard(boardId: string | null, meId: string | null) {
    * again rather than reconciled.
    */
   const drain = useCallback(async () => {
-    if (!boardId) return;
+    // One at a time: two of these at once would send, and make undoable, twice.
+    if (!boardId || draining.current.has(boardId)) return;
     const queued = readQueue(boardId);
     if (queued.length === 0) return;
-    for (const envelope of queued) {
-      const outcome = await send(envelope, true);
-      if (outcome === "offline") break; // still down; keep the rest for later
+    draining.current.add(boardId);
+    try {
+      for (const envelope of queued) {
+        const outcome = await send(envelope, true);
+        if (outcome === "offline") break; // still down; keep the rest for later
+      }
+    } finally {
+      draining.current.delete(boardId);
     }
     setPending(readQueue(boardId).length);
   }, [boardId, send]);
 
-  // Drain on load, whenever the connection comes back, and when the browser says so.
+  // Drain on load and when the browser says so. The connection does the rest.
   useEffect(() => {
     if (!boardId) return;
     setPending(readQueue(boardId).length);
@@ -201,10 +252,6 @@ export function useBoard(boardId: string | null, meId: string | null) {
     window.addEventListener("online", onOnline);
     return () => window.removeEventListener("online", onOnline);
   }, [boardId, drain]);
-
-  useEffect(() => {
-    if (live) void drain();
-  }, [live, drain]);
 
   /**
    * Take in a change the server made on our behalf.
@@ -220,9 +267,9 @@ export function useBoard(boardId: string | null, meId: string | null) {
         undoStack.current.push(rec.inverse);
         redoStack.current = [];
       }
-      applyDelta([rec]);
+      confirm(rec);
     },
-    [applyDelta],
+    [confirm],
   );
 
   const undo = useCallback(() => {

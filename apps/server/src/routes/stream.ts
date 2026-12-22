@@ -4,41 +4,46 @@ import { z } from "zod";
 import type { ServerFrame } from "@pergola/shared";
 import { actorOf, requireUser, roleOn, stillHasAccess, type Env } from "../auth/guard.js";
 import { busStatus, flush, join, leave, type Subscriber } from "../realtime/bus.js";
+import { isServerless } from "../runtime.js";
 
 /**
  * The same realtime protocol as /ws, over Server-Sent Events.
  *
- * It exists because a serverless host cannot hold a WebSocket: the function is
- * woken per request and frozen after the response, so there is no process to
- * upgrade a connection or to keep a Postgres LISTEN open. SSE is a plain HTTP
- * response that stays open, which every host can do — and the protocol was
- * already one-directional, so nothing is lost. The client says what it wants in
- * the query string instead of a subscribe frame; the server only ever pushes.
+ * It exists for a host or a proxy that will not carry a WebSocket. SSE is a
+ * plain HTTP response that stays open, which everything can pass along — and the
+ * protocol was already one-directional, so nothing is lost. The client says what
+ * it wants in the query string instead of a subscribe frame; the server only
+ * ever pushes.
  *
  * The frames on the wire are the same ServerFrame values the socket sends, so
  * the client's handling of a delta is one code path, not two.
  *
- * Both runtimes serve this route. On a long-lived process it attaches to the
- * LISTEN/NOTIFY bus and is pushed to; where there is no bus it polls the
- * mutation log. Same catch-up semantics either way — `since()` from a cursor is
- * the entire sync protocol, and neither path has a separate "catch up" mode to
- * get out of step.
+ * On a long-lived process it attaches to the LISTEN/NOTIFY bus and is pushed to;
+ * where there is no bus it polls the mutation log. Same catch-up semantics
+ * either way — `since()` from a cursor is the entire sync protocol, and neither
+ * path has a separate "catch up" mode to get out of step.
+ *
+ * A serverless host is the exception: there it answers and hangs up. Such a host
+ * bills for as long as a response is open, so one tab holding a stream is a
+ * function that never sleeps. The client does not use this route there at all
+ * (see lib/realtime.ts); what still does is a tab opened before that was true,
+ * and it is told to come back in half a minute.
  */
 
 /**
  * How long one stream lives before it closes itself and invites a reconnect.
  *
- * Serverless functions are killed at a hard timeout, and being killed mid-frame
+ * Proxies cut long responses off at a hard timeout, and being cut off mid-frame
  * is how a client ends up with half a JSON object. Ending first, deliberately,
- * turns a platform limit into an ordinary reconnect — which the cursor already
- * makes free. Default is comfortably under Vercel's shortest (60s) ceiling.
+ * turns that limit into an ordinary reconnect — which the cursor already makes
+ * free. Default is comfortably under the usual 60s ceiling.
  */
 const MAX_SECONDS = clamp(process.env.REALTIME_STREAM_SECONDS, 50, 5, 3600);
 const POLL_MS = clamp(process.env.REALTIME_POLL_MS, 2000, 250, 60_000);
 /** Idle connections get closed by proxies; a comment frame is enough to keep one. */
 const HEARTBEAT_MS = 15_000;
 /** How soon the browser should come back after a stream ends. */
-const RETRY_MS = 750;
+const RETRY_MS = isServerless ? 30_000 : 750;
 
 function clamp(raw: string | undefined, fallback: number, min: number, max: number): number {
   const n = Number(raw);
@@ -116,6 +121,12 @@ export const stream = new Hono<Env>()
         id: String(cursor),
         retry: RETRY_MS,
       });
+
+      if (isServerless) {
+        await flush(sub).catch(reportFailure);
+        await queue;
+        return;
+      }
 
       const live = busStatus().live;
       if (live) join(sub);
