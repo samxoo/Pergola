@@ -19,7 +19,17 @@ const handler = createMcpHandler(
     if (!actor) throw new Error("MCP request without an authenticated actor");
     return buildServer(actor);
   },
-  { onerror: (err) => console.error("[mcp]", err) },
+  {
+    onerror: (err) => console.error("[mcp]", err),
+    /*
+     * No `subscriptions/listen` streams. One stays open for as long as the
+     * assistant does, which on a serverless host is a function kept awake, and
+     * billed, for nothing: the only news it could carry is a change to the tool
+     * list, and that takes a deploy. The server does not advertise it either
+     * (see buildServer); this is for a client that asks regardless.
+     */
+    maxSubscriptions: 0,
+  },
 );
 
 const CHALLENGE =

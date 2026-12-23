@@ -764,6 +764,45 @@ async function main() {
     "an assistant connecting with that token sees the Pergola tools",
   );
 
+  /*
+   * Nothing an assistant can open may stay open: on a serverless host a held
+   * response is a function kept awake for as long as the assistant is running.
+   */
+  check(
+    assistant.getServerCapabilities()?.tools?.listChanged === false,
+    "and is not invited to wait for the tool list to change",
+  );
+  const modern = "2026-07-28";
+  const listenBody = await fetch(`${BASE}/api/mcp`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      authorization: `Bearer ${minted.token}`,
+      "mcp-protocol-version": modern,
+      "mcp-method": "subscriptions/listen",
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "subscriptions/listen",
+      params: {
+        notifications: { toolsListChanged: true },
+        _meta: {
+          "io.modelcontextprotocol/protocolVersion": modern,
+          "io.modelcontextprotocol/clientInfo": { name: "e2e", version: "1.0.0" },
+          "io.modelcontextprotocol/clientCapabilities": {},
+        },
+      },
+    }),
+    signal: AbortSignal.timeout(3000),
+  }).then((r) => r.text(), () => null);
+  // Named, so that a request refused for some other reason does not pass for this.
+  check(
+    listenBody !== null && listenBody.includes("Subscription limit reached"),
+    "one that asks to anyway is answered and let go, not held",
+  );
+
   const asWho = (await assistant.callTool({ name: "list_boards", arguments: {} })).structuredContent as {
     me: { name: string };
     boards: { id: string }[];

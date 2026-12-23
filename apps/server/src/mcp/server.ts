@@ -345,7 +345,12 @@ const WRITE = { readOnlyHint: false, destructiveHint: false, openWorldHint: fals
 export function buildServer(actor: Actor): McpServer {
   const server = new McpServer(
     { name: "pergola", title: "Pergola", version: "1.0.0" },
-    { instructions: INSTRUCTIONS, capabilities: { tools: {} } },
+    {
+      instructions: INSTRUCTIONS,
+      // Said outright, because the SDK's default is true — which invites every
+      // client to hold a stream open waiting for a change that never comes.
+      capabilities: { tools: { listChanged: false } },
+    },
   );
 
   /** A board the actor may read, or a refusal. */
